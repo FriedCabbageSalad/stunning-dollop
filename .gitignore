@@ -1,0 +1,7 @@
+docs
+target/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+.env
