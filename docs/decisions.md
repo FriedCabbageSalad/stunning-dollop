@@ -8,3 +8,12 @@
   subagents can't run. Agent files are in place; reviews are done by pasting diffs into chat.
 - Testcontainers image tags pinned (kafka-native 3.9.1, postgres 16) because `latest` broke
   Kafka startup on CI with Testcontainers 1.x.
+- Package: com.example.platform.order_service.order
+- enum OrderStatus { PENDING, CONFIRMED, CANCELLED }
+- record OrderItem(String productId, int quantity, BigDecimal unitPrice)
+- Order.create(String customerId, List<OrderItem> items) returns a new order with status PENDING and totalAmount equal to the sum of quantity × unitPrice
+- order.confirm() and order.cancel() apply the transitions
+- order.getStatus() returns the current status
+- Illegal transitions throw IllegalStateTransitionException (unchecked, same package) and leave the status unchanged
+- API layer in order_service.api: controller -> OrderService -> OrderRepository, DTO records, ProblemDetail errors.
+- springdoc-openapi 2.8.15 (the 2.x line is for Boot 3; 3.x targets Boot 4).
