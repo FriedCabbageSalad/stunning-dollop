@@ -17,3 +17,4 @@
 - Illegal transitions throw IllegalStateTransitionException (unchecked, same package) and leave the status unchanged
 - API layer in order_service.api: controller -> OrderService -> OrderRepository, DTO records, ProblemDetail errors.
 - springdoc-openapi 2.8.15 (the 2.x line is for Boot 3; 3.x targets Boot 4).
+- JaCoCo check gate at 70% line coverage in order-service, excluding the Application class.
