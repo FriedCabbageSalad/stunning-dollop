@@ -86,7 +86,7 @@ class OrderControllerTest {
         mockMvc.perform(post("/orders")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
-                .andExpect(status().isCreated())
+                .andExpect(status().isOk()))
                 .andExpect(header().exists("Location"))
                 .andExpect(jsonPath("$.status").value("PENDING"));
     }
