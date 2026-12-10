@@ -18,3 +18,7 @@
 - API layer in order_service.api: controller -> OrderService -> OrderRepository, DTO records, ProblemDetail errors.
 - springdoc-openapi 2.8.15 (the 2.x line is for Boot 3; 3.x targets Boot 4).
 - JaCoCo check gate at 70% line coverage in order-service, excluding the Application class.
+- Inventory uses pessimistic locking (SELECT ... FOR UPDATE) on stock rows. Optimistic locking would
+  make parallel reservations of the same hot product fail and need retries; locking serialises them
+  correctly with no retry logic. Stock rows are locked in productId order to avoid deadlocks.
+- Reservations are unique per (order_id, product_id); duplicate events are handled on Day 8.
