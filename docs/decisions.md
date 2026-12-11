@@ -22,3 +22,7 @@
   make parallel reservations of the same hot product fail and need retries; locking serialises them
   correctly with no retry logic. Stock rows are locked in productId order to avoid deadlocks.
 - Reservations are unique per (order_id, product_id); duplicate events are handled on Day 8.
+- Concurrency tests: 50 parallel reservations against 10 units (repeated 10x per run), plus an
+  opposite-order test that proves sorted locking prevents deadlocks.
+- Day 6: key Kafka messages by orderId so reserve and release for one order are processed in sequence.
+- Lock timeout of 5s on pessimistic locks, so a stuck transaction cannot block the rest.
