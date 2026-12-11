@@ -37,3 +37,21 @@ Takeaway: every generated test needs a read-through against the spec before it i
   Qwen3 8B calls tools correctly.
 - Subagent delegation (`@test-writer`, `@reviewer`) was not tried with Qwen3.
 - 37% of the Qwen3 8B model ran on CPU at 8k context (6.6 GB), which was the main cause of slowness.
+
+## Reviewer pass: ReservationService (Day 5)
+
+| Finding | Real? | Notes |
+|---|---|---|
+| "No finding" | Missed known gaps | Did not mention: reserve/release racing on the same order; the same order reserved twice in parallel (unique-constraint violation escapes as a raw DataIntegrityViolationException); no lock timeout |
+
+Takeaway: an open-ended "find races" prompt let a small model answer "none". A reviewer pass from this model
+is not evidence that code is correct.
+
+## Reviewer retry (narrow question)
+
+Asked directly about the duplicate-reservation race, the model identified the unique-constraint failure
+and that it is unhandled. It named the wrong exception (SQLIntegrityConstraintViolationException instead of
+Spring's DataIntegrityViolationException), claimed the uniqueness guarantee was violated (it is the
+constraint that fires, so the guarantee holds), and rated it BLOCKER (SHOULD FIX is closer).
+Takeaway: a precise question gets a mostly useful answer from the 8B model; an open-ended review
+gets "no finding". Verify exception names and severities against the code.
