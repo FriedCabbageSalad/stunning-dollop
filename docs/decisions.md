@@ -26,3 +26,8 @@
   opposite-order test that proves sorted locking prevents deadlocks.
 - Day 6: key Kafka messages by orderId so reserve and release for one order are processed in sequence.
 - Lock timeout of 5s on pessimistic locks, so a stuck transaction cannot block the rest.
+- Order events are published after commit (TransactionSynchronization), so the consumer never sees an
+  event for an uncommitted order. This is a dual write, not an outbox; a crash between commit and send
+  would lose the event. Accepted for this project.
+- Topics are created by each producing service (3 partitions, 1 replica).
+- A rejected order is cancelled locally without publishing OrderCancelled (no stock was held).
