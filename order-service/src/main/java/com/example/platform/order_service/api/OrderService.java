@@ -1,5 +1,9 @@
 package com.example.platform.order_service.api;
 
+import com.example.platform.events.OrderCancelled;
+import com.example.platform.events.OrderCreated;
+import com.example.platform.events.Topics;
+import com.example.platform.order_service.messaging.OrderEventPublisher;
 import com.example.platform.order_service.order.Order;
 import com.example.platform.order_service.order.OrderItem;
 import com.example.platform.order_service.order.OrderRepository;
@@ -11,9 +15,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderService {
 
     private final OrderRepository repository;
+    private final OrderEventPublisher events;
 
-    public OrderService(OrderRepository repository) {
+    public OrderService(OrderRepository repository, OrderEventPublisher events) {
         this.repository = repository;
+        this.events = events;
     }
 
     @Transactional
@@ -21,7 +27,14 @@ public class OrderService {
         var items = request.items().stream()
                 .map(i -> new OrderItem(i.productId(), i.quantity(), i.unitPrice()))
                 .toList();
-        return repository.save(Order.create(request.customerId(), items));
+        Order order = repository.save(Order.create(request.customerId(), items));
+
+        events.publishAfterCommit(Topics.ORDERS_CREATED, order.getId(),
+                new OrderCreated(UUID.randomUUID(), order.getId(),
+                        order.getItems().stream()
+                                .map(i -> new OrderCreated.Item(i.productId(), i.quantity()))
+                                .toList()));
+        return order;
     }
 
     @Transactional(readOnly = true)
@@ -33,6 +46,18 @@ public class OrderService {
     public Order cancel(UUID id) {
         Order order = get(id);
         order.cancel();
+        events.publishAfterCommit(Topics.ORDERS_CANCELLED, id,
+                new OrderCancelled(UUID.randomUUID(), id));
         return order;
+    }
+
+    @Transactional
+    public void confirm(UUID id) {
+        get(id).confirm();
+    }
+
+    @Transactional
+    public void reject(UUID id) {
+        get(id).cancel();
     }
 }
