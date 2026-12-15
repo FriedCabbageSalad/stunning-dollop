@@ -12,13 +12,24 @@ import com.example.platform.inventory_service.stock.ReservationRepository;
 import com.example.platform.inventory_service.stock.ReservationStatus;
 import com.example.platform.inventory_service.stock.StockItem;
 import com.example.platform.inventory_service.stock.StockItemRepository;
+import com.example.platform.inventory_service.messaging.OrderEventProcessor;
+import com.example.platform.inventory_service.messaging.ProcessingResult;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -72,6 +83,12 @@ class InventoryEventsIntegrationTest {
 
     @Autowired
     KafkaTemplate<String, Object> kafka;
+
+    @Autowired
+    OrderEventProcessor processor;
+
+    @Autowired
+    KafkaProperties kafkaProperties;
 
     @Autowired
     StockItemRepository stockRepository;
@@ -154,5 +171,85 @@ class InventoryEventsIntegrationTest {
         awaitStock("A", 5);
         assertThat(reservationRepository.findByOrderId(orderId))
                 .allSatisfy(r -> assertThat(r.getStatus()).isEqualTo(ReservationStatus.RELEASED));
+    }
+    
+    @Test
+    void duplicateOrderCreatedIsAppliedOnce() {
+        stockRepository.save(new StockItem("A", 5));
+        UUID orderId = UUID.randomUUID();
+        OrderCreated event = new OrderCreated(UUID.randomUUID(), orderId,
+                List.of(new OrderCreated.Item("A", 2)));
+
+        assertThat(processor.onOrderCreated(event).status())
+                .isEqualTo(ProcessingResult.Status.RESERVED);
+        assertThat(processor.onOrderCreated(event).status())
+                .isEqualTo(ProcessingResult.Status.DUPLICATE);
+
+        assertThat(stockRepository.findById("A").orElseThrow().getAvailableQuantity()).isEqualTo(3);
+        assertThat(reservationRepository.findByOrderId(orderId)).hasSize(1);
+    }
+
+    @Test
+    void redeliveredRejectionIsNotReevaluatedAgainstNewStock() {
+        stockRepository.save(new StockItem("A", 1));
+        UUID orderId = UUID.randomUUID();
+        OrderCreated event = new OrderCreated(UUID.randomUUID(), orderId,
+                List.of(new OrderCreated.Item("A", 5)));
+
+        assertThat(processor.onOrderCreated(event).status())
+                .isEqualTo(ProcessingResult.Status.REJECTED);
+
+        StockItem restocked = stockRepository.findById("A").orElseThrow();
+        restocked.setAvailableQuantity(100);
+        stockRepository.save(restocked);
+
+        assertThat(processor.onOrderCreated(event).status())
+                .isEqualTo(ProcessingResult.Status.DUPLICATE);
+        assertThat(reservationRepository.findByOrderId(orderId)).isEmpty();
+        assertThat(stockRepository.findById("A").orElseThrow().getAvailableQuantity()).isEqualTo(100);
+    }
+
+    @Test
+    void orderCancelledBeforeItsReservationIsNeverReserved() {
+        stockRepository.save(new StockItem("A", 5));
+        UUID orderId = UUID.randomUUID();
+
+        processor.onOrderCancelled(new OrderCancelled(UUID.randomUUID(), orderId));
+        ProcessingResult result = processor.onOrderCreated(new OrderCreated(UUID.randomUUID(), orderId,
+                List.of(new OrderCreated.Item("A", 2))));
+
+        assertThat(result.status()).isEqualTo(ProcessingResult.Status.IGNORED);
+        assertThat(reservationRepository.findByOrderId(orderId)).isEmpty();
+        assertThat(stockRepository.findById("A").orElseThrow().getAvailableQuantity()).isEqualTo(5);
+    }
+
+    @Test
+    void malformedMessageGoesToDeadLetterTopicAndLaterMessagesStillProcess() throws Exception {
+        stockRepository.save(new StockItem("A", 5));
+
+        KafkaTemplate<String, String> rawTemplate = new KafkaTemplate<>(
+                new DefaultKafkaProducerFactory<>(kafkaProperties.buildProducerProperties(null),
+                        new StringSerializer(), new StringSerializer()));
+        rawTemplate.send(Topics.ORDERS_CREATED, "poison", "{this is not json").get();
+
+        UUID orderId = UUID.randomUUID();
+        publishOrderCreated(orderId, "A", 1);
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+                assertThat(collector.valuesFor(orderId, StockReserved.class)).hasSize(1));
+
+        Map<String, Object> props = new HashMap<>(kafkaProperties.buildConsumerProperties(null));
+        props.put(ConsumerConfig.GROUP_ID_CONFIG, "dlt-reader-" + UUID.randomUUID());
+        props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+
+        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(props)) {
+            consumer.subscribe(List.of(Topics.ORDERS_CREATED + ".DLT"));
+            List<String> values = new ArrayList<>();
+            await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+                consumer.poll(Duration.ofMillis(500)).forEach(r -> values.add(r.value()));
+                assertThat(values).anyMatch(v -> v.contains("this is not json"));
+            });
+        }
     }
 }

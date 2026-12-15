@@ -18,11 +18,11 @@ public class InventoryEventListener {
 
     @KafkaListener(topics = Topics.INVENTORY_RESERVED)
     void onReserved(StockReserved event) {
-        orders.confirm(event.orderId());
+        orders.confirm(event.eventId(), event.orderId());
     }
 
     @KafkaListener(topics = Topics.INVENTORY_REJECTED)
     void onRejected(StockRejected event) {
-        orders.reject(event.orderId());
+        orders.reject(event.eventId(), event.orderId());
     }
 }
