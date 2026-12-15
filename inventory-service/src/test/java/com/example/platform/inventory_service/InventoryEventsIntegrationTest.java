@@ -24,6 +24,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterEach;
@@ -86,9 +87,6 @@ class InventoryEventsIntegrationTest {
 
     @Autowired
     OrderEventProcessor processor;
-
-    @Autowired
-    KafkaProperties kafkaProperties;
 
     @Autowired
     StockItemRepository stockRepository;
@@ -227,8 +225,12 @@ class InventoryEventsIntegrationTest {
     void malformedMessageGoesToDeadLetterTopicAndLaterMessagesStillProcess() throws Exception {
         stockRepository.save(new StockItem("A", 5));
 
+        Map<String, Object> producerProps =
+                new HashMap<>(kafka.getProducerFactory().getConfigurationProperties());
+        Object bootstrapServers = producerProps.get(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG);
+
         KafkaTemplate<String, String> rawTemplate = new KafkaTemplate<>(
-                new DefaultKafkaProducerFactory<>(kafkaProperties.buildProducerProperties(null),
+                new DefaultKafkaProducerFactory<>(producerProps,
                         new StringSerializer(), new StringSerializer()));
         rawTemplate.send(Topics.ORDERS_CREATED, "poison", "{this is not json").get();
 
@@ -237,7 +239,8 @@ class InventoryEventsIntegrationTest {
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
                 assertThat(collector.valuesFor(orderId, StockReserved.class)).hasSize(1));
 
-        Map<String, Object> props = new HashMap<>(kafkaProperties.buildConsumerProperties(null));
+        Map<String, Object> props = new HashMap<>();
+        props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         props.put(ConsumerConfig.GROUP_ID_CONFIG, "dlt-reader-" + UUID.randomUUID());
         props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);

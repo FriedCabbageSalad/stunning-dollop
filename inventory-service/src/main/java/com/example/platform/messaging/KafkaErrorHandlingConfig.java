@@ -1,11 +1,11 @@
 package com.example.platform.inventory_service.messaging;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringSerializer;
-import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
@@ -19,11 +19,14 @@ import org.springframework.util.backoff.FixedBackOff;
 public class KafkaErrorHandlingConfig {
 
     @Bean
-    DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, Object> template,
-                                          KafkaProperties properties) {
-        // Malformed messages arrive as raw bytes, which the JSON template cannot re-send.
+    DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, Object> template) {
+        // Reuse the connection settings of the auto-configured template (this includes the
+        // Testcontainers broker in tests). Malformed messages arrive as raw bytes, which the
+        // JSON template cannot re-send, so the dead-letter publisher gets a byte[] template too.
+        Map<String, Object> producerProps =
+                new HashMap<>(template.getProducerFactory().getConfigurationProperties());
         KafkaTemplate<String, byte[]> bytesTemplate = new KafkaTemplate<>(
-                new DefaultKafkaProducerFactory<>(properties.buildProducerProperties(null),
+                new DefaultKafkaProducerFactory<>(producerProps,
                         new StringSerializer(), new ByteArraySerializer()));
 
         Map<Class<?>, KafkaOperations<?, ?>> templates = new LinkedHashMap<>();
