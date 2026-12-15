@@ -31,3 +31,12 @@
   would lose the event. Accepted for this project.
 - Topics are created by each producing service (3 partitions, 1 replica).
 - A rejected order is cancelled locally without publishing OrderCancelled (no stock was held).
+- Idempotent consumers: processed_events insert (ON CONFLICT DO NOTHING) runs in the same transaction
+  as the business logic. Rejections are recorded in a second transaction because the failed reservation rolls the first back.
+- Cancel-before-reserve race: inventory records cancelled orders and takes a per-order advisory lock in both handlers.
+  A late OrderCreated for a cancelled order is ignored (no reply, since the order is already cancelled).
+- Order service ignores replies for orders that are no longer PENDING.
+- Error handling: 3 attempts, 1s apart, then <topic>.DLT. Malformed messages go straight to the DLT.
+- KNOWN GAP (no outbox): events are published after the DB commit. A crash between commit and send loses
+  the reply, and a redelivered OrderCreated is skipped as a duplicate, so that order can stay PENDING. Fixing
+  this needs a transactional outbox or re-emitting the stored outcome for duplicates.

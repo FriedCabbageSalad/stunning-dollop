@@ -16,19 +16,21 @@ class InventoryEventListenerTest {
 
     @Test
     void reservedEventConfirmsTheOrder() {
+        UUID eventId = UUID.randomUUID();
         UUID orderId = UUID.randomUUID();
 
-        listener.onReserved(new StockReserved(UUID.randomUUID(), orderId));
+        listener.onReserved(new StockReserved(eventId, orderId));
 
-        verify(orders).confirm(orderId);
+        verify(orders).confirm(eventId, orderId);
     }
 
     @Test
     void rejectedEventCancelsTheOrder() {
+        UUID eventId = UUID.randomUUID();
         UUID orderId = UUID.randomUUID();
 
-        listener.onRejected(new StockRejected(UUID.randomUUID(), orderId, "no stock"));
+        listener.onRejected(new StockRejected(eventId, orderId, "no stock"));
 
-        verify(orders).reject(orderId);
+        verify(orders).reject(eventId, orderId);
     }
 }

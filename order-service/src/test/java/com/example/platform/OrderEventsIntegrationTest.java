@@ -11,6 +11,7 @@ import com.example.platform.events.Topics;
 import com.example.platform.order_service.api.CreateOrderRequest;
 import com.example.platform.order_service.api.OrderItemRequest;
 import com.example.platform.order_service.api.OrderService;
+import com.example.platform.order_service.messaging.ProcessedEventRepository;
 import com.example.platform.order_service.order.Order;
 import com.example.platform.order_service.order.OrderRepository;
 import com.example.platform.order_service.order.OrderStatus;
@@ -77,6 +78,9 @@ class OrderEventsIntegrationTest {
     KafkaTemplate<String, Object> kafka;
 
     @Autowired
+    ProcessedEventRepository processedEvents;
+
+    @Autowired
     OrderService orders;
 
     @Autowired
@@ -139,5 +143,33 @@ class OrderEventsIntegrationTest {
                 new StockRejected(UUID.randomUUID(), order.getId(), "no stock")).get();
 
         awaitStatus(order.getId(), OrderStatus.CANCELLED);
+    }
+
+    @Test
+    void lateStockReservedForACancelledOrderIsIgnored() throws Exception {
+        Order cancelled = newOrder();
+        orders.cancel(cancelled.getId());
+        kafka.send(Topics.INVENTORY_RESERVED, cancelled.getId().toString(),
+                new StockReserved(UUID.randomUUID(), cancelled.getId())).get();
+
+        Order other = newOrder();
+        kafka.send(Topics.INVENTORY_RESERVED, other.getId().toString(),
+                new StockReserved(UUID.randomUUID(), other.getId())).get();
+        awaitStatus(other.getId(), OrderStatus.CONFIRMED);
+
+        assertThat(repository.findById(cancelled.getId()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    @Test
+    void handlingAnEventRecordsItAsProcessed() {
+        Order order = newOrder();
+        UUID eventId = UUID.randomUUID();
+
+        orders.confirm(eventId, order.getId());
+
+        assertThat(processedEvents.existsById(eventId)).isTrue();
+        assertThat(repository.findById(order.getId()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CONFIRMED);
     }
 }
