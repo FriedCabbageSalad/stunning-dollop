@@ -40,3 +40,7 @@
 - KNOWN GAP (no outbox): events are published after the DB commit. A crash between commit and send loses
   the reply, and a redelivered OrderCreated is skipped as a duplicate, so that order can stay PENDING. Fixing
   this needs a transactional outbox or re-emitting the stored outcome for duplicates.
+- Images built with Jib (eclipse-temurin:21-jre base, 3.5.1 plugin), tagged :local; no Dockerfiles.
+- docker-compose: infrastructure by default, the two apps under the "apps" profile so IDE-run development still works.
+- Kafka has two listeners (host: localhost:9092, containers: kafka:19092).
+- CI "smoke" job: build images, compose up, wait for /actuator/health, run scripts/smoke.sh, always tear down.

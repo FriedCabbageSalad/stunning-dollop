@@ -22,3 +22,39 @@ jobs:
           cache: maven
 
       - run: mvn -B verify
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Install modules and build images
+        run: |
+          mvn -B -DskipTests -Djacoco.skip=true install
+          mvn -B -pl order-service,inventory-service -DskipTests com.google.cloud.tools:jib-maven-plugin:3.5.1:dockerBuild
+
+      - name: Start the stack
+        run: docker compose --profile apps up -d
+
+      - name: Wait for health endpoints
+        run: |
+          bash scripts/wait-for-health.sh http://localhost:8080/actuator/health 120
+          bash scripts/wait-for-health.sh http://localhost:8081/actuator/health 120
+
+      - name: Smoke test
+        run: bash scripts/smoke.sh
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose --profile apps logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose --profile apps down -v
